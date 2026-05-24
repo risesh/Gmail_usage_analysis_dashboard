@@ -1,0 +1,7 @@
+token.json
+credentials.json
+dashboard/data/data.json
+__pycache__/
+*.pyc
+.env
+.DS_Store

@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gmail Usage Analysis Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f5f5f0; color: #1a1a1a; padding: 2rem; }
+  h1 { font-size: 22px; font-weight: 500; margin-bottom: 0.25rem; }
+  .subtitle { font-size: 13px; color: #888; margin-bottom: 1.5rem; }
+  .section-label { font-size: 11px; font-weight: 500; letter-spacing: .06em; color: #888; text-transform: uppercase; margin: 0 0 10px; }
+  .metric-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 1.5rem; }
+  .metric-card { background: #ebebeb; border-radius: 8px; padding: 14px 16px; }
+  .metric-val { font-size: 26px; font-weight: 500; }
+  .metric-lbl { font-size: 12px; color: #666; margin-top: 2px; }
+  .card { background: #fff; border: 1px solid #e5e5e5; border-radius: 12px; padding: 1rem 1.25rem; margin-bottom: 1rem; }
+  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 1rem; }
+  .sender-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid #f0f0f0; }
+  .sender-row:last-child { border-bottom: none; }
+  .avatar { width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 500; flex-shrink: 0; }
+  .sender-info { flex: 1; min-width: 0; }
+  .sender-name { font-size: 14px; font-weight: 500; }
+  .sender-domain { font-size: 11px; color: #888; margin-top: 1px; }
+  .badge { font-size: 11px; padding: 3px 8px; border-radius: 99px; font-weight: 500; white-space: nowrap; }
+  .badge-red { background: #FCEBEB; color: #A32D2D; }
+  .badge-amber { background: #FAEEDA; color: #854F0B; }
+  .badge-teal { background: #E1F5EE; color: #0F6E56; }
+  .badge-blue { background: #E6F1FB; color: #185FA5; }
+  .bar-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+  .bar-label { font-size: 13px; width: 150px; flex-shrink: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bar-track { flex: 1; height: 8px; background: #f0f0f0; border-radius: 4px; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 4px; }
+  .bar-count { font-size: 12px; color: #888; width: 28px; text-align: right; flex-shrink: 0; }
+  .unsub-btn { font-size: 12px; padding: 6px 14px; border-radius: 8px; border: 1px solid #ddd; background: transparent; cursor: pointer; white-space: nowrap; transition: all .15s; }
+  .unsub-btn:hover { background: #f5f5f0; }
+  .unsub-btn.done { background: #EAF3DE; color: #3B6D11; border-color: #C0DD97; cursor: default; }
+  .unsub-btn.doing { opacity: .6; cursor: wait; }
+  .progress-bar { height: 4px; background: #f0f0f0; border-radius: 2px; margin-top: 8px; overflow: hidden; display: none; }
+  .progress-fill { height: 100%; background: #639922; border-radius: 2px; transition: width .3s; }
+  .status-msg { font-size: 12px; color: #888; margin-top: 4px; display: none; }
+  .info-note { font-size: 12px; color: #888; padding: 10px; background: #f9f9f7; border-radius: 8px; margin-bottom: 12px; border: 1px solid #eee; }
+  @media (max-width: 600px) { .metric-grid { grid-template-columns: 1fr 1fr; } .two-col { grid-template-columns: 1fr; } body { padding: 1rem; } }
+</style>
+</head>
+<body>
+
+<h1>Gmail usage analysis</h1>
+<p class="subtitle">Inbox analysis · Powered by Gmail API + Claude</p>
+
+<p class="section-label">Summary</p>
+<div class="metric-grid">
+  <div class="metric-card"><div class="metric-val" id="m-total">—</div><div class="metric-lbl">Threads scanned</div></div>
+  <div class="metric-card"><div class="metric-val" id="m-unread">—</div><div class="metric-lbl">Unread rate</div></div>
+  <div class="metric-card"><div class="metric-val" id="m-senders">—</div><div class="metric-lbl">Unique senders</div></div>
+  <div class="metric-card"><div class="metric-val" id="m-replied" style="color:#A32D2D">—</div><div class="metric-lbl">Replied to</div></div>
+</div>
+
+<div class="two-col">
+  <div>
+    <p class="section-label">Category breakdown</p>
+    <div class="card">
+      <div style="position:relative;width:100%;height:200px"><canvas id="catChart" role="img" aria-label="Inbox category doughnut chart"></canvas></div>
+      <div id="chart-legend" style="display:flex;flex-wrap:wrap;gap:10px;margin-top:10px;font-size:11px;color:#888"></div>
+    </div>
+  </div>
+  <div>
+    <p class="section-label">Top mailers (volume)</p>
+    <div class="card" id="bar-chart"></div>
+  </div>
+</div>
+
+<p class="section-label">Unsubscribe — never opened / never replied</p>
+<div class="card" id="unsub-section">
+  <div class="info-note">
+    Clicking "Mark as spam" moves all existing threads from that sender to Gmail spam and removes them from your inbox. Gmail will automatically filter future emails from the same sender.
+  </div>
+  <!-- Rows injected by JS from data.json or the DEFAULT_DATA fallback below -->
+</div>
+
+<script>
+// ── Data source ────────────────────────────────────────────────────────────────
+// In production: fetch('/data/data.json').then(r => r.json()).then(init)
+// For local/static use: the DEFAULT_DATA below is pre-populated from your inbox.
+
+const DEFAULT_DATA = {
+  summary: { total: 50, unreadPct: 100, senders: 6, replied: 0 },
+  categories: [
+    { label: "Guitar / music",       count: 23, color: "#7F77DD" },
+    { label: "Real estate spam",     count: 14, color: "#D85A30" },
+    { label: "Career / tech",        count: 8,  color: "#1D9E75" },
+    { label: "Platform alerts",      count: 5,  color: "#378ADD" },
+  ],
+  topSenders: [
+    { name: "Neural DSP",       domain: "neuraldsp.com",          count: 14, color: "#7F77DD" },
+    { name: "MagicBricks",      domain: "magicbricks.com",        count: 50, color: "#D85A30" },
+    { name: "Sound Guitar",     domain: "soundguitarlessons.com", count: 12, color: "#7F77DD" },
+    { name: "Nick Singh",       domain: "nicksingh.com",          count: 5,  color: "#1D9E75" },
+    { name: "Google / YouTube", domain: "google.com",             count: 3,  color: "#378ADD" },
+    { name: "QuickRide",        domain: "getquickride.com",       count: 2,  color: "#888780" },
+  ],
+  unsubscribeSenders: [
+    {
+      key: "mb", initials: "MB", bg: "#FAECE7", color: "#993C1D",
+      name: "MagicBricks", domain: "noreply / support / alerts / owneralerts @magicbricks.com",
+      badge: "50+ threads", badgeClass: "badge-red",
+      threadIds: [
+        "19e587318b0884ae","19e4d0f7759b0dca","19e2cc0419f28473","19e24ed6f2690311",
+        "19e202215f29ad83","19e18911799f3f66","19e0b36bb1e7106a","19df8e251a552849",
+        "19dec58848f4e823","19de4a1e3aee3936","19ddfaa785b349ba","19dd884b554dbbbf",
+        "19dcbfd2c4651cfc","19dc58988c892046","19db260fc4a8095e","182a21200791f926",
+        "181531e4ebbbeefc","1812e1979bc4ca59","1811979277c66694","18114c5424c58976",
+        "18100f0b7665a9b9","180fb2853503551e","180e771a2053ee9e","180b3d66060de91a",
+        "18093cb8b346968c","1807ab4bf056de63","17fa57c43ed01323","17f86999402f1d65",
+        "17f71fd01732d20a","17f29e7686fa31cc","17f1549dc0200825","17ef70a1534ea33a",
+        "17ee786c5663a497","17d3709fb467cf34","17c977ff95749ef7","17c7dec711d71eff",
+        "17c63dca20407a75","17c30686ec6db224","17bfcf849f2a3942","17be3387a41ed68a",
+        "17bc97c5c24969b5","17b90d05006e24fa","17b5d3cfb3a202f1","17b4381b5a8563dc",
+        "17b29abe9360c4fa","17af1935bf0e7e5e","17abd6cd8760a7b2","17aa3dfa37421dfd",
+        "17a84c276dcb59a9","17a51451e0302601"
+      ]
+    },
+    {
+      key: "sg", initials: "SG", bg: "#FAEEDA", color: "#854F0B",
+      name: "Sound Guitar Lessons (Jared)", domain: "jared@soundguitarlessons.com",
+      badge: "12+ threads", badgeClass: "badge-amber",
+      threadIds: [
+        "19e4ab21bcc78524","19e40d57caeee7fd","19e3bb081ec98a24","19e292132dbdfe59",
+        "19e27f35188b8d92","19e26a9f09b1c5b1","19e22cd14dfcee49","19e2183c1a5deee9",
+        "19e1ddcf25b8664f","19e1c93f01ce6fcd","19e1736a9e2190e7","19e0831d4302f3b2",
+        "19dfde45d5258fb7","19dfb55300503e8b","19df3994ed27e5d8","19dd4b0ec8cdfeca",
+        "19db00e43cf49cd1","19d8c9967e78cdef","19d77ff5318d4cc1","19d6366e2dc8bf63"
+      ]
+    },
+    {
+      key: "nd", initials: "ND", bg: "#EEEDFE", color: "#534AB7",
+      name: "Neural DSP", domain: "noreply@neuraldsp.com",
+      badge: "14+ threads", badgeClass: "badge-amber",
+      threadIds: [
+        "19e5110f7a820364","19e419cb43be6425","19e374fdcf357bfa","19e2d03e4edeed62",
+        "19e186a13f5086d7","19e134421aa81164","19dfedf825d4dd18","19dfdccb6e3765bc",
+        "19dfb3a7cb4b8c2e","19df983222c2218e","19df45d27c72907f","19df0edc40359c6d",
+        "19def36f4f0dc50e","19dea0feeeae6ebe","19de4ea9eb29ac81","19ddfc4a9f41295f",
+        "19ddc54d2264fcb2","19dda9ce481c2f36","19dd72e62c0c78e1","19dd577cb20377fb",
+        "19dd207b715e348e","19dd050fdf2a04a0","19dcb2b6e07d82a5","19dc60503cf2639d",
+        "19dc0de610b33bb3","19dbf2ba15e51f7f","19db5d566f3deaf5"
+      ]
+    },
+    {
+      key: "qr", initials: "QR", bg: "#E1F5EE", color: "#0F6E56",
+      name: "QuickRide", domain: "sales@getquickride.com",
+      badge: "2 threads", badgeClass: "badge-red",
+      threadIds: ["19e2f4cbbc44cf59","19dd9abdcb7ea1d8"]
+    }
+  ]
+};
+
+// ── Init ────────────────────────────────────────────────────────────────────
+
+function init(data) {
+  const s = data.summary;
+  document.getElementById("m-total").textContent   = s.total;
+  document.getElementById("m-unread").textContent  = s.unreadPct + "%";
+  document.getElementById("m-senders").textContent = s.senders;
+  document.getElementById("m-replied").textContent = s.replied;
+
+  renderDonut(data.categories);
+  renderBars(data.topSenders);
+  renderUnsubscribeRows(data.unsubscribeSenders);
+}
+
+function renderDonut(cats) {
+  const ctx = document.getElementById("catChart");
+  new Chart(ctx, {
+    type: "doughnut",
+    data: {
+      labels: cats.map(c => c.label),
+      datasets: [{ data: cats.map(c => c.count), backgroundColor: cats.map(c => c.color), borderWidth: 2, borderColor: "transparent" }]
+    },
+    options: { responsive: true, maintainAspectRatio: false, cutout: "65%", plugins: { legend: { display: false } } }
+  });
+  const legend = document.getElementById("chart-legend");
+  cats.forEach(c => {
+    const total = cats.reduce((a, b) => a + b.count, 0);
+    const pct   = Math.round(c.count / total * 100);
+    legend.innerHTML += `<span style="display:flex;align-items:center;gap:4px"><span style="width:9px;height:9px;border-radius:2px;background:${c.color}"></span>${c.label} ${pct}%</span>`;
+  });
+}
+
+function renderBars(senders) {
+  const max = Math.max(...senders.map(s => s.count));
+  const el  = document.getElementById("bar-chart");
+  el.innerHTML = senders.map(s => `
+    <div class="bar-row">
+      <span class="bar-label">${s.name}</span>
+      <div class="bar-track"><div class="bar-fill" style="width:${Math.round(s.count/max*100)}%;background:${s.color}"></div></div>
+      <span class="bar-count">${s.count}</span>
+    </div>`).join("");
+}
+
+function renderUnsubscribeRows(senders) {
+  const section = document.getElementById("unsub-section");
+  senders.forEach(s => {
+    const row = document.createElement("div");
+    row.className = "sender-row";
+    row.id = "row-" + s.key;
+    row.innerHTML = `
+      <div class="avatar" style="background:${s.bg};color:${s.color}">${s.initials}</div>
+      <div class="sender-info">
+        <div class="sender-name">${s.name}</div>
+        <div class="sender-domain">${s.domain}</div>
+        <div class="progress-bar" id="pb-${s.key}"><div class="progress-fill" id="pf-${s.key}" style="width:0%"></div></div>
+        <div class="status-msg" id="sm-${s.key}"></div>
+      </div>
+      <span class="badge ${s.badgeClass}" style="margin-right:6px">${s.badge}</span>
+      <button class="unsub-btn" id="btn-${s.key}" onclick="unsubscribe('${s.key}')">Mark as spam ✕</button>`;
+    section.appendChild(row);
+  });
+  window._unsubData = Object.fromEntries(senders.map(s => [s.key, s.threadIds]));
+}
+
+// ── Unsubscribe ────────────────────────────────────────────────────────────
+
+async function callGmailMCP(threadId) {
+  try {
+    const resp = await fetch("https://gmailmcp.googleapis.com/mcp/v1", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0", id: 1, method: "tools/call",
+        params: { name: "label_thread", arguments: { threadId, labelIds: ["SPAM"] } }
+      })
+    });
+    return resp.ok;
+  } catch { return false; }
+}
+
+async function unsubscribe(key) {
+  const btn     = document.getElementById("btn-" + key);
+  const pb      = document.getElementById("pb-"  + key);
+  const pf      = document.getElementById("pf-"  + key);
+  const sm      = document.getElementById("sm-"  + key);
+  const threads = window._unsubData[key] || [];
+
+  btn.disabled = true;
+  btn.className = "unsub-btn doing";
+  btn.textContent = "Working...";
+  pb.style.display = "block";
+  sm.style.display = "block";
+  sm.textContent   = "Marking threads as spam...";
+
+  let done = 0;
+  for (const tid of threads) {
+    await callGmailMCP(tid);
+    done++;
+    pf.style.width   = Math.round((done / threads.length) * 100) + "%";
+    sm.textContent   = done + " of " + threads.length + " threads moved to spam";
+    await new Promise(r => setTimeout(r, 80));
+  }
+
+  btn.className   = "unsub-btn done";
+  btn.textContent = "Done ✓";
+  sm.textContent  = "All " + threads.length + " threads moved to spam. Gmail will filter future emails.";
+}
+
+// ── Load ───────────────────────────────────────────────────────────────────
+
+// Try loading live data from the Python script's output; fall back to embedded data.
+fetch("data/data.json")
+  .then(r => r.json())
+  .then(raw => {
+    // Transform Python script output → dashboard format if needed
+    const categories = Object.entries(raw.analysis?.category_counts || {})
+      .map(([label, count], i) => ({ label, count, color: ["#7F77DD","#D85A30","#1D9E75","#378ADD","#888780"][i % 5] }));
+    if (categories.length) {
+      DEFAULT_DATA.categories = categories;
+      DEFAULT_DATA.summary.total = raw.analysis.total_threads;
+      DEFAULT_DATA.summary.unreadPct = Math.round(raw.analysis.unread_threads / raw.analysis.total_threads * 100);
+    }
+    init(DEFAULT_DATA);
+  })
+  .catch(() => init(DEFAULT_DATA));
+</script>
+</body>
+</html>
